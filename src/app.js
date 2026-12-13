@@ -6,12 +6,14 @@ const mongoose = require('mongoose');
 
 const notesRouter = require('./routes/notes');
 const authRouter = require('./routes/auth');
+const { metricsMiddleware, renderMetrics } = require('./metrics');
 
 mongoose.set('sanitizeFilter', true);
 
 const app = express();
 app.set('trust proxy', 1);
 app.use(helmet());
+app.use(metricsMiddleware);
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/', (req, res) => {
@@ -26,6 +28,25 @@ app.get('/', (req, res) => {
   });
 });
 
+// Liveness/readiness: MongoDB là phụ thuộc bắt buộc của API ghi chú.
+app.get('/health', (req, res) => {
+  const dbUp = mongoose.connection.readyState === 1;
+  const status = dbUp ? 'ok' : 'degraded';
+  res.status(dbUp ? 200 : 503).json({
+    status,
+    db: dbUp ? 'up' : 'down',
+    uptimeSec: Math.round(process.uptime()),
+    version: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || 'local'
+  });
+});
+
+// Không công khai số đo nội bộ trên Vercel mặc định.
+if (process.env.ENABLE_METRICS === 'true') {
+  app.get('/metrics', (req, res) => {
+    res.type('text/plain; version=0.0.4; charset=utf-8').send(renderMetrics());
+  });
+}
+
 app.use('/auth', rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -35,10 +56,6 @@ app.use('/auth', rateLimit({
 }), authRouter);
 
 app.use('/api/notes', notesRouter);
-
-app.get('/health', (req, res) => {
-  res.json({ status: 'OK', time: new Date().toISOString() });
-});
 
 app.use((error, req, res, next) => {
   if (error.code === 'LIMIT_FILE_SIZE') {
