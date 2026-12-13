@@ -1,14 +1,14 @@
 const app = require('../src/app');
 const connectDB = require('../src/db');
 
-// Giữ Promise kết nối ở phạm vi module để tái sử dụng trong cùng một
-// instance serverless, thay vì mở kết nối mới cho từng request.
+// Promise được dùng lại trong cùng một instance serverless.
+// Nếu kết nối thất bại, vẫn chuyển request vào Express để /health trả 503.
 let ready;
 
 module.exports = async (req, res) => {
-  ready ??= connectDB().catch((error) => {
-    ready = undefined; // Cho phép request tiếp theo thử kết nối lại.
-    throw error;
+  ready ??= connectDB(process.env.MONGODB_URI, 1).catch((error) => {
+    ready = undefined;
+    console.error('Không kết nối được cơ sở dữ liệu:', error.message);
   });
 
   await ready;
