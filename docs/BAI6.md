@@ -16,6 +16,22 @@
 
 ## 2. Phần B – Prometheus và Grafana
 
+### Khởi chạy stack trên Codespaces
+
+1. Tạo `.env` từ `.env.example`, điền các giá trị thật của MongoDB Atlas, Supabase và JWT. Không commit `.env`.
+2. Chạy:
+
+```bash
+docker compose up -d --build
+docker compose ps
+curl -i http://localhost:3000/health
+```
+
+3. Mở port 9090 trong Codespaces, vào **Status → Targets**, xác nhận job `notes-api` là UP.
+4. Mở port 3001, đăng nhập bằng `admin` và mật khẩu trong `GRAFANA_ADMIN_PASSWORD`; thêm Prometheus datasource `http://prometheus:9090`.
+5. Tạo 4 panel theo PromQL bên dưới. Sau đó mới chạy k6 để có dữ liệu chuỗi thời gian.
+
+
 Endpoint `/metrics` chỉ hoạt động khi `ENABLE_METRICS=true`. Mặc định không bật trên Vercel.
 
 Các metric được xuất:
@@ -38,6 +54,31 @@ Prometheus scrape mỗi 5 giây. Trong Grafana, thêm Prometheus datasource URL 
 
 ## 3. Phần C – k6 và SLO
 
+### Lệnh chạy k6
+
+Lấy JWT theo đúng luồng đăng nhập của Bài 4, rồi chạy trong Codespace:
+
+```bash
+export TOKEN='JWT_THAT_YOU_OBTAINED'
+docker run --rm -i --network host \
+  -e BASE_URL=http://localhost:3000 \
+  -e TOKEN="$TOKEN" \
+  grafana/k6 run - < monitoring/load.js
+```
+
+Chạy lần thứ hai với JWT được cấp từ Vercel:
+
+```bash
+export TOKEN='VERCEL_JWT'
+docker run --rm -i --network host \
+  -e BASE_URL=https://notes-api-2324802010237.vercel.app \
+  -e TOKEN="$TOKEN" \
+  grafana/k6 run - < monitoring/load.js
+```
+
+Giữ nguyên 10 VU như đề bài; không tăng tải. Endpoint là `/api/notes`, phù hợp với route thực tế trong ứng dụng.
+
+
 Tệp chạy tải: `monitoring/load.js`. Kịch bản dùng 10 VU, giữ tải 40 giây, p95 < 800 ms và lỗi < 1%. Endpoint dùng là `/api/notes` (đúng prefix API hiện tại trong source).
 
 ### Kết quả đo thực tế
@@ -51,6 +92,11 @@ Tệp chạy tải: `monitoring/load.js`. Kịch bản dùng 10 VU, giữ tải 
 Không suy ra kết quả tải từ cấu hình. Kết quả phải lấy từ summary cuối của k6 sau khi chạy.
 
 ## 4. Phần D – UptimeRobot và diễn tập sự cố
+
+### Cấu hình monitor
+
+Trong UptimeRobot, tạo HTTP(s) monitor với URL `https://notes-api-2324802010237.vercel.app/health`, chu kỳ 5 phút và cảnh báo email. Tạo Status Page riêng, sau đó ghi URL thật vào bảng kết quả bên dưới.
+
 
 - Tạo HTTP(s) monitor trỏ tới `https://notes-api-2324802010237.vercel.app/health`, chu kỳ 5 phút.
 - Tạo Status Page và lưu URL vào phần nộp bài.
@@ -69,6 +115,11 @@ Công thức:
 - **MTTR = T2 − T0** (theo định nghĩa của đề: thời gian từ lúc gây lỗi đến khi dịch vụ phục hồi).
 
 ## 5. Điểm kiểm tra
+
+### Kết quả kiểm thử mã nguồn
+
+GitHub Actions CI của commit báo cáo Bài 6 đã chạy các bước cài dependency, `npm test` và audit dependency production thành công. Đây là kết quả kiểm tra tự động của repository, không thay thế cho phép đo k6, UptimeRobot hoặc diễn tập mất kết nối Atlas.
+
 
 | Điểm kiểm tra | Trạng thái | Bằng chứng cần lưu |
 |---|---|---|
